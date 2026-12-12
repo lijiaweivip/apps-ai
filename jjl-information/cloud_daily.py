@@ -138,7 +138,8 @@ def send_dingtalk_aicard(token, news, golden, source, date_str, week, mmdd, audi
          "sizeToken": "common_h1_text_style__font_size",
          "colorToken": "theme_primary1_color", "weight": 1},
         {"id": "dateRow", "component": "Text",
-         "text": "📅 %s年%d月%d日 %s" % (date_str[:4], int(date_str[5:7]), int(date_str[8:10]), week),
+         # 不加 📅：该 emoji 在各平台固定显示 17 号，与实际日期不符会误导
+         "text": "%s年%d月%d日 %s" % (date_str[:4], int(date_str[5:7]), int(date_str[8:10]), week),
          "variant": "caption", "colorToken": "common_level3_base_color"},
         {"id": "div1", "component": "Divider", "borderColorToken": "common_line_light_color"},
         {"id": "newsMd", "component": "Markdown", "content": "📌 **今日要闻**\n\n" + news},
