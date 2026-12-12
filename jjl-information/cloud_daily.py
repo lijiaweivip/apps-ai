@@ -134,7 +134,7 @@ def send_dingtalk_aicard(token, news, golden, source, date_str, week, mmdd, audi
         {"id": "titleRow", "component": "Row", "children": ["titleIcon", "titleText"]},
         {"id": "titleIcon", "component": "Icon", "name": "ListView_L_outlined",
          "colorToken": "theme_primary1_color"},
-        {"id": "titleText", "component": "Text", "text": "📰 JJL资讯简报", "bold": True,
+        {"id": "titleText", "component": "Text", "text": "JJL资讯简报", "bold": True,
          "sizeToken": "common_h1_text_style__font_size",
          "colorToken": "theme_primary1_color", "weight": 1},
         {"id": "dateRow", "component": "Text",
