@@ -43,9 +43,25 @@
 ⚠️ 铁律：预警**只发李佳伟本人的钉钉单聊（userId 033612306726065370）**，永不群发、永不抄送任何人。即使将来简报卡片改为推送到群聊或多个接收人，预警也必须且只能发到这一个 userId。
 若第1b步启用了兜底模式，推送简报卡片之外，必须额外做两件事：
 1. 在本次任务会话的最终回复中，明确写出：「⚠️ 预警：今日未能从公众号「365资讯简报」获取 D 的简报，已改用全网资讯整理（含自编金句）。」
-2. 同时向钉钉单聊发一条预警消息，执行：
-  TOKEN=$(curl -s -X POST https://api.dingtalk.com/v1.0/oauth2/accessToken -H "Content-Type: application/json" -d "{\"appKey\":\"$JJL_DT_APP_ID\",\"appSecret\":\"$JJL_DT_APP_SECRET\"}" | python3 -c "import sys,json;print(json.load(sys.stdin)['accessToken'])")
-  curl -s -X POST "https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend" -H "x-acs-dingtalk-access-token: $TOKEN" -H "Content-Type: application/json" -d "{\"robotCode\":\"$JJL_DT_APP_ID\",\"userIds\":[\"$JJL_DT_USER_ID\"],\"msgKey\":\"sampleMarkdown\",\"msgParam\":\"{\\\"title\\\":\\\"JJL简报预警\\\",\\\"text\\\":\\\"⚠️ **JJL简报预警**\\\\n\\\\n今日未能从公众号「365资讯简报」获取当日简报。\\\\n\\\\n已自动改用**全网资讯**整理 15 条要闻，金句为自编内容。\\\\n\\\\n如连续多日出现此预警，请检查公众号检索渠道。\\\"}\"}"
+2. 同时向钉钉单聊发一条预警消息。用 Python 执行（避免 shell 多层转义出错）：
+  python3 - <<'PYEOF'
+  import os, json, urllib.request
+  def post(url, body, headers=None):
+      req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=False).encode(), method="POST",
+              headers={"Content-Type": "application/json", **(headers or {})})
+      return json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+  tok = post("https://api.dingtalk.com/v1.0/oauth2/accessToken",
+             {"appKey": os.environ["JJL_DT_APP_ID"], "appSecret": os.environ["JJL_DT_APP_SECRET"]})["accessToken"]
+  text = ("⚠️ **JJL简报预警**\n\n今日未能从公众号「365资讯简报」获取当日简报。\n\n"
+          "已自动改用**全网资讯**整理 15 条要闻，金句为自编内容。\n\n"
+          "如连续多日出现此预警，请检查公众号检索渠道。")
+  r = post("https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend",
+           {"robotCode": os.environ["JJL_DT_APP_ID"], "userIds": [os.environ["JJL_DT_USER_ID"]],
+            "msgKey": "sampleMarkdown",
+            "msgParam": json.dumps({"title": "JJL简报预警", "text": text}, ensure_ascii=False)},
+           {"x-acs-dingtalk-access-token": tok})
+  print("预警发送:", "OK" if r.get("processQueryKey") else r)
+  PYEOF
 3. 预警发送结果（成功/失败）写进收尾报告。
 
 【第6步 收尾报告】
