@@ -18,7 +18,8 @@ JJL资讯简报 · 云端每日推送（完全自包含，零本地文件依赖�
   2. 从同目录读取三个输入文件：jjl-news-MMDD.md / jjl-golden-MMDD.txt / jjl-podcast-MMDD.txt
      （这三个文件由云端 prompt 在调用本脚本前联网检索并生成）
   3. 尝试合成播客音频（edge-tts），上传 GitHub → jsDelivr 链接；失败则降级为纯文字
-  4. 组装 Markdown 简报，通过钉钉企业机器人单聊接口推送
+  4. 推送钉钉单聊 AI 卡片（A2UI 单卡片：emoji 排版文字 + AudioPlayer 内嵌播放）；
+     卡片接口失败时自动降级为 Markdown 消息，保证每日必达
 
 依赖：仅 Python 标准库。edge-tts 为可选（缺失或失败自动降级，不影响文字推送）。
 """
@@ -99,6 +100,7 @@ def get_dingtalk_token():
 
 
 def send_dingtalk_md(token, title, text):
+    """兜底：Markdown 单聊消息（AI 卡片失败时降级用）"""
     url = "https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend"
     body = {
         "robotCode": APP_ID,
@@ -109,6 +111,91 @@ def send_dingtalk_md(token, title, text):
     st, d = http_json(url, method="POST", body=body,
                       headers={"x-acs-dingtalk-access-token": token})
     ok = st == 200 and isinstance(d, dict) and bool(d.get("processQueryKey"))
+    return ok, st, d
+
+
+COVER_URL = "https://cdn.jsdelivr.net/gh/%s@main/%s/jjl-podcast-cover-v3.png" % (REPO, FOLDER)
+CATALOG_ID = "https://dingtalk.com/card/a2ui/catalogs/public/catalog.json"
+
+
+def send_dingtalk_aicard(token, news, golden, source, date_str, week, mmdd, audio_url=None):
+    """主通道：AI 卡片（A2UI）—— 单卡片内含 emoji 排版文字 + 音频内嵌播放。
+    关键约束（2026-12-12 调通）：
+      openSpaceId = dtv1.card//im_robot.<staffId>（小写 im_robot）
+      必须带 imRobotOpenSpaceModel={"supportForward": False}
+      protocolVersion="1.0"，flowStatus 用枚举名 FINISH
+    返回 (ok, status, resp)
+    """
+    surface = "jjl-brief-%s" % mmdd
+    components = [
+        {"id": "root", "component": "Column",
+         "children": ["titleRow", "dateRow", "div1", "newsMd", "div2", "goldenRow"] +
+                     (["div3", "audioPlayer"] if audio_url else []) + ["sourceRow"]},
+        {"id": "titleRow", "component": "Row", "children": ["titleIcon", "titleText"]},
+        {"id": "titleIcon", "component": "Icon", "name": "ListView_L_outlined",
+         "colorToken": "theme_primary1_color"},
+        {"id": "titleText", "component": "Text", "text": "📰 JJL资讯简报", "bold": True,
+         "sizeToken": "common_h1_text_style__font_size",
+         "colorToken": "theme_primary1_color", "weight": 1},
+        {"id": "dateRow", "component": "Text",
+         "text": "📅 %s年%d月%d日 %s" % (date_str[:4], int(date_str[5:7]), int(date_str[8:10]), week),
+         "variant": "caption", "colorToken": "common_level3_base_color"},
+        {"id": "div1", "component": "Divider", "borderColorToken": "common_line_light_color"},
+        {"id": "newsMd", "component": "Markdown", "content": "📌 **今日要闻**\n\n" + news},
+        {"id": "div2", "component": "Divider", "borderColorToken": "common_line_light_color"},
+        {"id": "goldenRow", "component": "Row", "children": ["goldenIcon", "goldenText"]},
+        {"id": "goldenIcon", "component": "Icon", "name": "Edit_L_outlined",
+         "colorToken": "theme_primary1_color"},
+        {"id": "goldenText", "component": "Text", "text": "💡 今日金句｜" + golden,
+         "colorToken": "common_level1_base_color", "maxLine": 5, "weight": 1},
+    ]
+    if audio_url:
+        components += [
+            {"id": "div3", "component": "Divider", "borderColorToken": "common_line_light_color"},
+            {"id": "audioPlayer", "component": "AudioPlayer", "url": audio_url,
+             "coverUrl": COVER_URL,
+             "description": "🎧 JJL资讯简报 %d月%d日 播客" % (int(date_str[5:7]), int(date_str[8:10])),
+             "artist": "互联网·小吉",
+             "fallbackMarkdown": "[收听今日播客](%s)" % audio_url},
+        ]
+    components += [
+        {"id": "sourceRow", "component": "Row", "children": ["sourceIcon", "sourceText"]},
+        {"id": "sourceIcon", "component": "Icon", "name": "InformationThere_L_outlined",
+         "colorToken": "common_level4_base_color"},
+        {"id": "sourceText", "component": "Text", "text": "—— " + source,
+         "variant": "caption", "colorToken": "common_level3_base_color",
+         "weight": 1, "maxLine": 3},
+    ]
+
+    a2ui_messages = [
+        json.dumps({"version": "v1.0", "createSurface":
+                    {"surfaceId": surface, "catalogId": CATALOG_ID}}, ensure_ascii=False),
+        json.dumps({"version": "v1.0", "updateDataModel":
+                    {"surfaceId": surface, "path": "/", "value": {}}}, ensure_ascii=False),
+        json.dumps({"version": "v1.0", "updateComponents":
+                    {"surfaceId": surface, "components": components}}, ensure_ascii=False),
+    ]
+    annotations = [{"surfaceId": surface, "componentId": "newsMd", "type": "artifact"}]
+    if audio_url:
+        annotations.append({"surfaceId": surface, "componentId": "audioPlayer", "type": "artifact"})
+
+    body = {
+        "outTrackId": "jjl-%s-%s" % (mmdd, datetime.now(CST).strftime("%H%M%S")),
+        "openSpaceId": "dtv1.card//im_robot.%s" % USER_ID,
+        "protocolVersion": "1.0",
+        "callbackType": "STREAM",
+        "imRobotOpenSpaceModel": {"supportForward": False},
+        "imRobotOpenDeliverModel": {"robotCode": APP_ID, "recipients": [USER_ID]},
+        "flowStatus": "FINISH",
+        "a2uiMessages": a2ui_messages,
+        "a2uiAnnotations": annotations,
+        "summary": "JJL资讯简报 %d月%d日 %s" % (int(date_str[5:7]), int(date_str[8:10]), week),
+    }
+    st, d = http_json("https://api.dingtalk.com/v1.0/card/ai/instances/createAndDeliver",
+                      method="POST", body=body,
+                      headers={"x-acs-dingtalk-access-token": token})
+    ok = (st == 200 and isinstance(d, dict) and d.get("success") is True
+          and all(x.get("success") for x in d.get("result", {}).get("deliverResults", [{}])))
     return ok, st, d
 
 
@@ -210,40 +297,30 @@ def main():
         audio_url = try_synth_audio(script_path, date_str, mmdd)
     log("[2/4] 音频:", audio_url or "降级为纯文字")
 
-    # 3. 组装 Markdown
-    lines = [
-        "## JJL资讯简报",
-        "",
-        "每天一分钟 · 知晓天下事",
-        "",
-        "**%s %s**" % (date_str, week),
-        "",
-        "---",
-        "",
-        news,
-        "",
-        "---",
-        "",
-        "**【金句】**%s" % golden,
-        "",
-    ]
-    if audio_url:
-        lines += ["---", "", "🎧 [收听今日播客](%s)" % audio_url, ""]
-    lines += ["---", "", source]
-    md_text = "\n".join(lines)
-    title = "JJL资讯简报 %d月%d日 %s（含播客）" % (dt.month, dt.day, week) if audio_url \
-        else "JJL资讯简报 %d月%d日 %s" % (dt.month, dt.day, week)
-
-    # 4. 推送钉钉单聊
+    # 3. 推送钉钉单聊（主：AI 卡片单卡片含内嵌音频；降级：Markdown + 音频链接）
     token = get_dingtalk_token()
     if not token:
         log("[ERROR] 钉钉凭据无效，推送中止。请核对 App ID / AppSecret。")
         return 2
-    ok, st, resp = send_dingtalk_md(token, title, md_text)
-    if not ok:
-        log("[ERROR] 钉钉推送失败:", st, json.dumps(resp, ensure_ascii=False)[:400])
-        return 3
-    log("[3/4] 钉钉推送成功。processQueryKey:", resp.get("processQueryKey"))
+    ok, st, resp = send_dingtalk_aicard(token, news, golden, source,
+                                        date_str, week, mmdd, audio_url)
+    if ok:
+        log("[3/4] AI 卡片推送成功。outTrackId:", resp.get("result", {}).get("outTrackId"))
+    else:
+        log("[WARN] AI 卡片失败(%s)，降级 Markdown:" % st,
+            json.dumps(resp, ensure_ascii=False)[:300])
+        lines = ["## JJL资讯简报", "", "每天一分钟 · 知晓天下事", "",
+                 "**%s %s**" % (date_str, week), "", "---", "", news, "",
+                 "---", "", "**【金句】**%s" % golden, ""]
+        if audio_url:
+            lines += ["---", "", "🎧 [收听今日播客](%s)" % audio_url, ""]
+        lines += ["---", "", source]
+        title = "JJL资讯简报 %d月%d日 %s" % (dt.month, dt.day, week)
+        ok, st, resp = send_dingtalk_md(token, title, "\n".join(lines))
+        if not ok:
+            log("[ERROR] 钉钉推送失败:", st, json.dumps(resp, ensure_ascii=False)[:400])
+            return 3
+        log("[3/4] Markdown 降级推送成功。processQueryKey:", resp.get("processQueryKey"))
 
     # 5. 写幂等标记
     ok2, _ = gh_put_file(marker, (date_str + " pushed\n").encode(),
