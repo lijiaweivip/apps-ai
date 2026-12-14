@@ -206,7 +206,7 @@ def try_synth_audio(script_path, date_str, mmdd):
         import edge_tts
     except Exception as e:
         log("[AUDIO] edge-tts 不可用，降级为纯文字:", e)
-        return None
+        return None, None
     try:
         import asyncio
 
@@ -268,7 +268,7 @@ def try_synth_audio(script_path, date_str, mmdd):
         ok, resp = gh_put_file(remote, final, "cloud: add podcast %s" % date_str)
         if not ok:
             log("[AUDIO] 上传失败:", json.dumps(resp, ensure_ascii=False)[:300])
-            return None
+            return None, None
         log("[AUDIO] 上传成功:", remote)
         # 关键修复：jsDelivr 的 @main 动态引用会对音频 Range 流式请求偶发 301
         # 重定向，钉钉播放器不跟随导致"语音播放异常"。改用固定 commit SHA 的
@@ -279,10 +279,72 @@ def try_synth_audio(script_path, date_str, mmdd):
         except Exception:
             commit_sha = ""
         ref = commit_sha if commit_sha else "main"
-        return "https://cdn.jsdelivr.net/gh/%s@%s/%s" % (REPO, ref, remote)
+        return "https://cdn.jsdelivr.net/gh/%s@%s/%s" % (REPO, ref, remote), final
     except Exception as e:
         log("[AUDIO] 合成异常，降级为纯文字:", e)
-        return None
+        return None, None
+
+
+def get_oapi_token():
+    """旧版 oapi access_token（媒体上传接口用）"""
+    url = "https://oapi.dingtalk.com/gettoken?appkey=%s&appsecret=%s" % (APP_ID, APP_SECRET)
+    st, d = http_json(url)
+    return d.get("accessToken") or d.get("access_token")
+
+
+def send_dingtalk_voice(new_token, audio_bytes, mmdd):
+    """可靠音频通道。AI 卡片内嵌 AudioPlayer 依赖外部 CDN，国内访问 jsDelivr
+    海外节点不稳，易报"语音播放异常"。此处把音频压到钉钉语音 2MB 限制内，
+    上传钉钉自有媒体库，再以钉钉原生语音消息(sampleAudio)发送，必能播放。
+    失败仅告警，不影响主推送流程。"""
+    try:
+        import subprocess as sp
+        import requests
+        src_p = "/tmp/jjl_voice_src_%s.mp3" % mmdd
+        out_p = "/tmp/jjl_voice_%s.mp3" % mmdd
+        open(src_p, "wb").write(audio_bytes)
+        try:
+            import imageio_ffmpeg
+            ff = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ff = "ffmpeg"
+        sp.run([ff, "-y", "-i", src_p, "-ar", "48000", "-ac", "1",
+                "-b:a", "96k", "-codec:a", "libmp3lame", out_p],
+               capture_output=True, timeout=180)
+        if not os.path.exists(out_p):
+            log("[VOICE] 压缩失败，跳过"); return False
+        data = open(out_p, "rb").read()
+        dur = "140"
+        try:
+            pr = sp.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                         "-of", "csv=p=0", out_p], capture_output=True, text=True, timeout=30)
+            dur = str(int(float(pr.stdout.strip()) + 0.5))
+        except Exception:
+            pass
+        oapi_tok = get_oapi_token()
+        if not oapi_tok:
+            log("[VOICE] 旧版token获取失败，跳过"); return False
+        up = requests.post(
+            "https://oapi.dingtalk.com/media/upload?access_token=" + oapi_tok,
+            data={"type": "voice"},
+            files={"media": ("jjl-%s.mp3" % mmdd, data, "audio/mpeg")},
+            timeout=60).json()
+        media_id = up.get("media_id")
+        if not media_id:
+            log("[VOICE] 上传失败:", json.dumps(up, ensure_ascii=False)[:300]); return False
+        body = {"robotCode": APP_ID, "userIds": [USER_ID], "msgKey": "sampleAudio",
+                "msgParam": json.dumps({"mediaId": media_id, "duration": dur}, ensure_ascii=False)}
+        st, resp = http_json("https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend",
+                             method="POST", body=body,
+                             headers={"x-acs-dingtalk-access-token": new_token})
+        ok = bool(resp.get("processQueryKey"))
+        log("[VOICE] 原生语音消息:", "OK" if ok else json.dumps(resp, ensure_ascii=False)[:300])
+        for p in (src_p, out_p):
+            if os.path.exists(p):
+                os.remove(p)
+        return ok
+    except Exception as e:
+        log("[VOICE] 异常，跳过:", e); return False
 
 
 def main():
@@ -321,8 +383,9 @@ def main():
 
     # 2. 音频（可选）
     audio_url = None
+    audio_bytes = None
     if os.path.exists(script_path):
-        audio_url = try_synth_audio(script_path, date_str, mmdd)
+        audio_url, audio_bytes = try_synth_audio(script_path, date_str, mmdd)
     log("[2/4] 音频:", audio_url or "降级为纯文字")
 
     # 3. 推送钉钉单聊（主：AI 卡片单卡片含内嵌音频；降级：Markdown + 音频链接）
@@ -349,6 +412,10 @@ def main():
             log("[ERROR] 钉钉推送失败:", st, json.dumps(resp, ensure_ascii=False)[:400])
             return 3
         log("[3/4] Markdown 降级推送成功。processQueryKey:", resp.get("processQueryKey"))
+
+    # 3b. 可靠音频：钉钉原生语音消息（绕开卡片内嵌 AudioPlayer 的 CDN 不稳问题）
+    if audio_bytes:
+        send_dingtalk_voice(token, audio_bytes, mmdd)
 
     # 5. 写幂等标记
     ok2, _ = gh_put_file(marker, (date_str + " pushed\n").encode(),
