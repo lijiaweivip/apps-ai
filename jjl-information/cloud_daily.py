@@ -229,14 +229,19 @@ def try_synth_audio(script_path, date_str, mmdd):
 
         raw = asyncio.run(synth_all())
         # 可选 1.1x 变速：有 ffmpeg 就变，没有就用原速
+        # 兜底：即便变速失败，raw(24kHz MPEG-2) 也必须转成标准 MPEG-1 44.1kHz
         final = raw
         try:
             import imageio_ffmpeg
             ff = imageio_ffmpeg.get_ffmpeg_exe()
             open("/tmp/jjl_raw.mp3", "wb").write(raw)
+            # 关键修复：edge-tts 原生为 24kHz MPEG-2 Layer III，钉钉 AudioPlayer
+            # 对非标准采样率/编码兼容性差。统一重采样到 44.1kHz，输出标准
+            # MPEG-1 Layer III (v1) / 128k，避免"语音播放异常"。
             r = subprocess.run([ff, "-y", "-i", "/tmp/jjl_raw.mp3",
-                                "-filter:a", "atempo=1.1", "-codec:a", "libmp3lame",
-                                "-b:a", "48k", "/tmp/jjl_final.mp3"],
+                                "-filter:a", "atempo=1.1,aresample=44100", "-ar", "44100",
+                                "-codec:a", "libmp3lame", "-b:a", "128k",
+                                "/tmp/jjl_final.mp3"],
                                capture_output=True, timeout=180)
             if r.returncode == 0:
                 final = open("/tmp/jjl_final.mp3", "rb").read()
@@ -244,7 +249,17 @@ def try_synth_audio(script_path, date_str, mmdd):
                 if os.path.exists(p):
                     os.remove(p)
         except Exception as e:
-            log("[AUDIO] 变速跳过，用原速:", e)
+            log("[AUDIO] 变速跳过，改用原速并重新编码为标准格式:", e)
+            try:
+                r2 = subprocess.run([ff, "-y", "-i", "/tmp/jjl_raw.mp3",
+                                     "-ar", "44100", "-codec:a", "libmp3lame",
+                                     "-b:a", "128k", "/tmp/jjl_44k.mp3"],
+                                    capture_output=True, timeout=180)
+                if r2.returncode == 0 and os.path.exists("/tmp/jjl_44k.mp3"):
+                    final = open("/tmp/jjl_44k.mp3", "rb").read()
+                    os.remove("/tmp/jjl_44k.mp3")
+            except Exception as e2:
+                log("[AUDIO] 兜底重编码也失败:", e2)
 
         remote = "%s/jjl-podcast-%s.mp3" % (FOLDER, mmdd)
         ok, resp = gh_put_file(remote, final, "cloud: add podcast %s" % date_str)
