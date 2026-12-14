@@ -235,11 +235,12 @@ def try_synth_audio(script_path, date_str, mmdd):
             import imageio_ffmpeg
             ff = imageio_ffmpeg.get_ffmpeg_exe()
             open("/tmp/jjl_raw.mp3", "wb").write(raw)
-            # 关键修复：edge-tts 原生为 24kHz MPEG-2 Layer III，钉钉 AudioPlayer
-            # 对非标准采样率/编码兼容性差。统一重采样到 44.1kHz，输出标准
-            # MPEG-1 Layer III (v1) / 128k，避免"语音播放异常"。
+            # 关键修复：edge-tts 原生为 24kHz/单声道/MPEG-2 Layer III，钉钉
+            # AudioPlayer 对非标准采样率/编码兼容性差，易"语音播放异常"。
+            # 统一重采样为 48kHz / 立体声，输出标准 MPEG-1 Layer III (v1) / 128k。
             r = subprocess.run([ff, "-y", "-i", "/tmp/jjl_raw.mp3",
-                                "-filter:a", "atempo=1.1,aresample=44100", "-ar", "44100",
+                                "-filter:a", "atempo=1.1,aresample=48000,pan=stereo|c0=c0|c1=c0",
+                                "-ar", "48000", "-ac", "2",
                                 "-codec:a", "libmp3lame", "-b:a", "128k",
                                 "/tmp/jjl_final.mp3"],
                                capture_output=True, timeout=180)
@@ -252,12 +253,14 @@ def try_synth_audio(script_path, date_str, mmdd):
             log("[AUDIO] 变速跳过，改用原速并重新编码为标准格式:", e)
             try:
                 r2 = subprocess.run([ff, "-y", "-i", "/tmp/jjl_raw.mp3",
-                                     "-ar", "44100", "-codec:a", "libmp3lame",
-                                     "-b:a", "128k", "/tmp/jjl_44k.mp3"],
+                                     "-af", "aresample=48000,pan=stereo|c0=c0|c1=c0",
+                                     "-ar", "48000", "-ac", "2",
+                                     "-codec:a", "libmp3lame", "-b:a", "128k",
+                                     "/tmp/jjl_48k.mp3"],
                                     capture_output=True, timeout=180)
-                if r2.returncode == 0 and os.path.exists("/tmp/jjl_44k.mp3"):
-                    final = open("/tmp/jjl_44k.mp3", "rb").read()
-                    os.remove("/tmp/jjl_44k.mp3")
+                if r2.returncode == 0 and os.path.exists("/tmp/jjl_48k.mp3"):
+                    final = open("/tmp/jjl_48k.mp3", "rb").read()
+                    os.remove("/tmp/jjl_48k.mp3")
             except Exception as e2:
                 log("[AUDIO] 兜底重编码也失败:", e2)
 
@@ -267,7 +270,16 @@ def try_synth_audio(script_path, date_str, mmdd):
             log("[AUDIO] 上传失败:", json.dumps(resp, ensure_ascii=False)[:300])
             return None
         log("[AUDIO] 上传成功:", remote)
-        return "https://cdn.jsdelivr.net/gh/%s@main/%s" % (REPO, remote)
+        # 关键修复：jsDelivr 的 @main 动态引用会对音频 Range 流式请求偶发 301
+        # 重定向，钉钉播放器不跟随导致"语音播放异常"。改用固定 commit SHA 的
+        # 永久引用，无重定向、可缓存。resp 内含本次提交的 commit.sha。
+        commit_sha = ""
+        try:
+            commit_sha = resp.get("commit", {}).get("sha", "") or ""
+        except Exception:
+            commit_sha = ""
+        ref = commit_sha if commit_sha else "main"
+        return "https://cdn.jsdelivr.net/gh/%s@%s/%s" % (REPO, ref, remote)
     except Exception as e:
         log("[AUDIO] 合成异常，降级为纯文字:", e)
         return None
