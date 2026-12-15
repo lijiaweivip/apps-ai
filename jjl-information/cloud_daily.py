@@ -12,18 +12,23 @@ JJL资讯简报 · 云端每日推送（完全自包含，零本地文件依赖�
   JJL_DT_USER_ID    接收人 userId
   JJL_GH_TOKEN      GitHub PAT（apps-ai 仓库 Contents 读写）
   JJL_DATE          北京时间日期 YYYY-MM-DD（由调用方/prompt 传入，可选，默认取北京时间当天）
+  JJL_OSS_AK        阿里云 OSS AccessKeyId（音频国内直链托管；可选，未配置回退 jsDelivr）
+  JJL_OSS_SK        阿里云 OSS AccessKeySecret
+  JJL_OSS_BUCKET    OSS Bucket 名（需允许对象公共读，脚本上传时强制 public-read）
+  JJL_OSS_ENDPOINT  OSS 地域，如 oss-cn-hangzhou.aliyuncs.com
+  JJL_OSS_CDN       可选：已备案 CDN 加速域名，填则音频直链走 CDN
 
 职责：
   1. 北京时间闸门（07:00-09:59 才执行）+ 幂等（GitHub 仓库当日标记文件）
   2. 从同目录读取三个输入文件：jjl-news-MMDD.md / jjl-golden-MMDD.txt / jjl-podcast-MMDD.txt
      （这三个文件由云端 prompt 在调用本脚本前联网检索并生成）
-  3. 尝试合成播客音频（edge-tts），上传 GitHub → jsDelivr 链接；失败则降级为纯文字
+  3. 尝试合成播客音频（edge-tts），优先上传国内 OSS 拿公共直链；未配置回退 GitHub→jsDelivr；失败降级为纯文字
   4. 推送钉钉单聊 AI 卡片（A2UI 单卡片：emoji 排版文字 + AudioPlayer 内嵌播放）；
      卡片接口失败时自动降级为 Markdown 消息，保证每日必达
 
 依赖：仅 Python 标准库。edge-tts 为可选（缺失或失败自动降级，不影响文字推送）。
 """
-import os, sys, json, base64, subprocess, urllib.request, urllib.error
+import os, sys, json, base64, subprocess, urllib.request, urllib.error, email.utils
 from datetime import datetime, timezone, timedelta
 
 APP_ID = os.environ.get("JJL_DT_APP_ID", "")
@@ -73,7 +78,7 @@ def gh_get_file(path):
     st, d = http_json(url, headers=gh_headers())
     if st == 200 and isinstance(d, dict) and "content" in d:
         return d.get("sha"), d.get("content")
-    return None, None
+    return None
 
 
 def gh_put_file(path, content_bytes, message):
@@ -200,13 +205,51 @@ def send_dingtalk_aicard(token, news, golden, source, date_str, week, mmdd, audi
     return ok, st, d
 
 
+def oss_put_object(obj_name, data, content_type="audio/mpeg"):
+    """上传字节到阿里云 OSS 并强制对象公共读，返回公共直链；未配置或失败返回 None。
+    纯标准库实现 PutObject 签名（HMAC-SHA1），无需 oss2 SDK。
+    环境变量：JJL_OSS_AK / JJL_OSS_SK / JJL_OSS_BUCKET / JJL_OSS_ENDPOINT / JJL_OSS_CDN(可选)。"""
+    ak = os.environ.get("JJL_OSS_AK", "").strip()
+    sk = os.environ.get("JJL_OSS_SK", "").strip()
+    bucket = os.environ.get("JJL_OSS_BUCKET", "").strip()
+    endpoint = os.environ.get("JJL_OSS_ENDPOINT", "").strip().replace("https://", "").replace("http://", "").strip("/")
+    cdn = os.environ.get("JJL_OSS_CDN", "").strip().replace("https://", "").replace("http://", "").strip("/")
+    if not (ak and sk and bucket and endpoint):
+        log("[OSS] 未配置凭据(JJL_OSS_AK/SK/BUCKET/ENDPOINT)，跳过 OSS，回退 jsDelivr")
+        return None
+    import hmac, hashlib
+    date_hdr = email.utils.formatdate(usegmt=True)
+    resource = "/%s/%s" % (bucket, obj_name)
+    oss_headers = "x-oss-object-acl:public-read\n"
+    string_to_sign = "PUT\n\n%s\n%s\n%s%s" % (content_type, date_hdr, oss_headers, resource)
+    signature = base64.b64encode(
+        hmac.new(sk.encode("utf-8"), string_to_sign.encode("utf-8"), hashlib.sha1).digest()
+    ).decode("utf-8")
+    url = "https://%s.%s/%s" % (bucket, endpoint, obj_name)
+    headers = {"Date": date_hdr, "Content-Type": content_type,
+               "x-oss-object-acl": "public-read",
+               "Authorization": "OSS %s:%s" % (ak, signature)}
+    req = urllib.request.Request(url, data=data, headers=headers, method="PUT")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            if r.status in (200, 201):
+                public = ("https://%s/%s" % (cdn, obj_name)) if cdn else url
+                log("[OSS] 上传成功:", public)
+                return public
+            log("[OSS] 上传失败 HTTP", r.status); return None
+    except urllib.error.HTTPError as e:
+        log("[OSS] 上传失败 HTTP", e.code, e.read().decode("utf-8", "ignore")[:200]); return None
+    except Exception as e:
+        log("[OSS] 上传异常:", e); return None
+
+
 def try_synth_audio(script_path, date_str, mmdd):
     """可选：合成播客音频。返回 jsDelivr URL 或 None（失败则降级）"""
     try:
         import edge_tts
     except Exception as e:
         log("[AUDIO] edge-tts 不可用，降级为纯文字:", e)
-        return None, None
+        return None
     try:
         import asyncio
 
@@ -264,11 +307,19 @@ def try_synth_audio(script_path, date_str, mmdd):
             except Exception as e2:
                 log("[AUDIO] 兜底重编码也失败:", e2)
 
+        # 优先：上传国内阿里云 OSS，拿公共读永久直链（国内节点，AudioPlayer 稳定）
+        ymd = date_str.replace("-", "")
+        oss_obj = "jjl-podcasts/jjl-podcast-%s.mp3" % ymd
+        oss_url = oss_put_object(oss_obj, final, "audio/mpeg")
+        if oss_url:
+            return oss_url
+        # 回退：GitHub → jsDelivr 固定引用（海外节点，国内 AudioPlayer 可能不稳）
+        log("[AUDIO] OSS 不可用，回退 GitHub/jsDelivr")
         remote = "%s/jjl-podcast-%s.mp3" % (FOLDER, mmdd)
         ok, resp = gh_put_file(remote, final, "cloud: add podcast %s" % date_str)
         if not ok:
             log("[AUDIO] 上传失败:", json.dumps(resp, ensure_ascii=False)[:300])
-            return None, None
+            return None
         log("[AUDIO] 上传成功:", remote)
         # 关键修复：jsDelivr 的 @main 动态引用会对音频 Range 流式请求偶发 301
         # 重定向，钉钉播放器不跟随导致"语音播放异常"。改用固定 commit SHA 的
@@ -279,72 +330,10 @@ def try_synth_audio(script_path, date_str, mmdd):
         except Exception:
             commit_sha = ""
         ref = commit_sha if commit_sha else "main"
-        return "https://cdn.jsdelivr.net/gh/%s@%s/%s" % (REPO, ref, remote), final
+        return "https://cdn.jsdelivr.net/gh/%s@%s/%s" % (REPO, ref, remote)
     except Exception as e:
         log("[AUDIO] 合成异常，降级为纯文字:", e)
-        return None, None
-
-
-def get_oapi_token():
-    """旧版 oapi access_token（媒体上传接口用）"""
-    url = "https://oapi.dingtalk.com/gettoken?appkey=%s&appsecret=%s" % (APP_ID, APP_SECRET)
-    st, d = http_json(url)
-    return d.get("accessToken") or d.get("access_token")
-
-
-def send_dingtalk_voice(new_token, audio_bytes, mmdd):
-    """可靠音频通道。AI 卡片内嵌 AudioPlayer 依赖外部 CDN，国内访问 jsDelivr
-    海外节点不稳，易报"语音播放异常"。此处把音频压到钉钉语音 2MB 限制内，
-    上传钉钉自有媒体库，再以钉钉原生语音消息(sampleAudio)发送，必能播放。
-    失败仅告警，不影响主推送流程。"""
-    try:
-        import subprocess as sp
-        import requests
-        src_p = "/tmp/jjl_voice_src_%s.mp3" % mmdd
-        out_p = "/tmp/jjl_voice_%s.mp3" % mmdd
-        open(src_p, "wb").write(audio_bytes)
-        try:
-            import imageio_ffmpeg
-            ff = imageio_ffmpeg.get_ffmpeg_exe()
-        except Exception:
-            ff = "ffmpeg"
-        sp.run([ff, "-y", "-i", src_p, "-ar", "48000", "-ac", "1",
-                "-b:a", "96k", "-codec:a", "libmp3lame", out_p],
-               capture_output=True, timeout=180)
-        if not os.path.exists(out_p):
-            log("[VOICE] 压缩失败，跳过"); return False
-        data = open(out_p, "rb").read()
-        dur = "140"
-        try:
-            pr = sp.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                         "-of", "csv=p=0", out_p], capture_output=True, text=True, timeout=30)
-            dur = str(int(float(pr.stdout.strip()) + 0.5))
-        except Exception:
-            pass
-        oapi_tok = get_oapi_token()
-        if not oapi_tok:
-            log("[VOICE] 旧版token获取失败，跳过"); return False
-        up = requests.post(
-            "https://oapi.dingtalk.com/media/upload?access_token=" + oapi_tok,
-            data={"type": "voice"},
-            files={"media": ("jjl-%s.mp3" % mmdd, data, "audio/mpeg")},
-            timeout=60).json()
-        media_id = up.get("media_id")
-        if not media_id:
-            log("[VOICE] 上传失败:", json.dumps(up, ensure_ascii=False)[:300]); return False
-        body = {"robotCode": APP_ID, "userIds": [USER_ID], "msgKey": "sampleAudio",
-                "msgParam": json.dumps({"mediaId": media_id, "duration": dur}, ensure_ascii=False)}
-        st, resp = http_json("https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend",
-                             method="POST", body=body,
-                             headers={"x-acs-dingtalk-access-token": new_token})
-        ok = bool(resp.get("processQueryKey"))
-        log("[VOICE] 原生语音消息:", "OK" if ok else json.dumps(resp, ensure_ascii=False)[:300])
-        for p in (src_p, out_p):
-            if os.path.exists(p):
-                os.remove(p)
-        return ok
-    except Exception as e:
-        log("[VOICE] 异常，跳过:", e); return False
+        return None
 
 
 def main():
@@ -381,11 +370,10 @@ def main():
 
     log("[1/4] 北京时间 %s %s %s，开始执行。" % (date_str, week, now.strftime("%H:%M")))
 
-    # 2. 音频（可选）
+    # 2. 音频（可选）：优先国内 OSS 公共直链，未配置回退 jsDelivr
     audio_url = None
-    audio_bytes = None
     if os.path.exists(script_path):
-        audio_url, audio_bytes = try_synth_audio(script_path, date_str, mmdd)
+        audio_url = try_synth_audio(script_path, date_str, mmdd)
     log("[2/4] 音频:", audio_url or "降级为纯文字")
 
     # 3. 推送钉钉单聊（主：AI 卡片单卡片含内嵌音频；降级：Markdown + 音频链接）
@@ -412,10 +400,6 @@ def main():
             log("[ERROR] 钉钉推送失败:", st, json.dumps(resp, ensure_ascii=False)[:400])
             return 3
         log("[3/4] Markdown 降级推送成功。processQueryKey:", resp.get("processQueryKey"))
-
-    # 3b. 可靠音频：钉钉原生语音消息（绕开卡片内嵌 AudioPlayer 的 CDN 不稳问题）
-    if audio_bytes:
-        send_dingtalk_voice(token, audio_bytes, mmdd)
 
     # 5. 写幂等标记
     ok2, _ = gh_put_file(marker, (date_str + " pushed\n").encode(),
