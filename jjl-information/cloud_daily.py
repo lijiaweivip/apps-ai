@@ -78,7 +78,7 @@ def gh_get_file(path):
     st, d = http_json(url, headers=gh_headers())
     if st == 200 and isinstance(d, dict) and "content" in d:
         return d.get("sha"), d.get("content")
-    return None
+    return None, None
 
 
 def gh_put_file(path, content_bytes, message):
