@@ -1,0 +1,6 @@
+{
+  "display_name": "女娲",
+  "display_name_en": "Nuwa Skill",
+  "description_zh": "支持多模态深度蒸馏、更新及评测人物。先全网多源检索，再核听独立录音、逐帧分析与跨场景匿名盲测，共享给 Codex 和 WorkBuddy。",
+  "description_en": "Research, archive and independently assess perspectives from interviews, talks and public records. Share them between Codex and WorkBuddy."
+}

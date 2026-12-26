@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh-CN" data-nuwa-catalog><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>女娲 · 人物来源</title>
+<style>
+:root{--ink:#172f29;--deep:#123e34;--green:#15694f;--muted:#506a5e;--paper:#f5f4ed;--line:#d8dfd5;--white:#fffefa;--soft:#eaf1ea;--gold:#e6c780;--warm:#845125;--serif:"Songti SC","STSong","Noto Serif CJK SC",Georgia,serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}header{background:var(--deep);color:var(--white);padding:25px 0 32px}
+main,.wrap{width:min(1100px,91vw);margin:auto}.bar,.row,.stats,.links,.filters,.ctrl,.meta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.bar,.row{justify-content:space-between}.row{margin-top:24px;gap:24px}.bar{font-size:13px;color:#cad8ce;letter-spacing:.08em}.bar span:first-child{color:var(--gold)}.stats{gap:0}.stat{padding:0 21px;border-left:1px solid #ffffff30;color:#d9e7df;font-size:12px}.stat:last-child{padding-right:0}.stat b{display:block;font:35px/1.27 Georgia;color:var(--white)}.stat:last-child b{color:var(--gold)}
+h1,h2,h3,p{margin:0}h1{font:600 clamp(28px,3.25vw,42px)/1.26 var(--serif);letter-spacing:.035em}h2{font:600 21px/1.5 var(--serif)}.eyebrow{color:var(--muted);font-size:13px;margin-top:15px}.ctrl{margin:23px 0 12px}button,input,select{font:inherit;font-size:14px;color:inherit;border:1px solid var(--line);background:var(--white);padding:9px 14px;border-radius:9px;min-width:0}button,select,summary{cursor:pointer}input{flex:auto;min-width:min(250px,100%)}:focus-visible{outline:3px solid #b58b45;outline-offset:2px}button:hover,select:hover{border-color:var(--green)}button[aria-pressed=true]{background:var(--deep);border-color:var(--deep);color:white}
+.filters{gap:6px}.filters button{padding:5px 11px;font-size:13px;border-radius:24px}.count{margin:16px 0 10px;color:var(--muted);font-size:13px}a{color:var(--green);text-underline-offset:4px}a:hover{color:var(--warm)}.meta{font-size:12px;color:var(--muted);gap:6px 12px}.tag{display:inline-block;background:var(--soft);color:var(--green);padding:2px 8px;border-radius:5px}.gold{color:var(--warm);background:#f5eddc}
+article,.notes{background:var(--white);border:1px solid var(--line);border-radius:12px;margin:0 0 13px;padding:23px 28px;scroll-margin-top:15px}
+article h2{margin:9px 0 6px}article .body{max-width:62em}.idx{font:600 13px ui-monospace,monospace;color:var(--warm);letter-spacing:.05em}.links{gap:9px 18px;font-size:13px;margin-top:12px}
+details{margin-top:13px;border-top:1px solid var(--line);padding-top:11px}summary{font-size:14px;color:var(--green);font-weight:600}details[open]>summary{margin-bottom:10px}details p{margin:8px 0;font-size:14px}details strong{color:var(--green);margin-right:.8em}.chapter{display:flex;align-items:baseline;gap:15px;padding:7px 13px;background:#f2f5ee;margin:3px 0;font-size:14px}.chapter time{color:var(--warm);font:600 13px/1.5 ui-monospace,monospace;white-space:nowrap}
+.notes{font-size:14px;color:var(--muted)}.notes p{margin:6px 0}.notes h3{margin-top:14px;font-size:15px;color:var(--ink)}
+footer{font-size:13px;color:var(--muted);padding:10px 0 36px}.empty{padding:40px;text-align:center}
+@media(max-width:760px){h1{font-size:clamp(21px,6.45vw,28px);letter-spacing:.02em;text-wrap:balance}.row{display:block}.stats{margin:18px 0 0;justify-content:space-between}.stat{border:0;padding:0}.stat b{font-size:27px}.ctrl{gap:7px}.ctrl input{width:100%}.ctrl select,.ctrl button{flex:1;padding:8px 6px;font-size:13px;min-width:74px}article,.notes{padding:17px}h2{font-size:19px}.bar{font-size:12px}.filters button{font-size:12px;padding:5px 9px}.chapter{gap:6px;align-items:start;flex-direction:column}.meta{gap:6px}.row{margin-top:18px}}
+@media print{.ctrl,.filters,.count,footer{display:none}article{break-inside:avoid}header,.stat b,.stat:last-child b,.bar span:first-child,.bar,.stat{background:white;color:var(--ink)}}
+</style></head><body id="top"><header><div class="wrap">
+<div class="bar"><span>女娲　/　人物原始资料与研究笔记</span><span id="asof"></span></div>
+<div class="row"><h1 id="title"></h1><div class="stats" id="stats"></div></div></div></header>
+<main><div class="ctrl"><input id="search" type="search" aria-label="检索资料" placeholder="搜索主题、日期、编号或出处">
+<select id="level" aria-label="按来源筛选"><option value="">全部来源</option></select>
+<select id="sort" aria-label="排序"><option value="old">从早到晚</option><option value="new">从晚到早</option><option value="id">按编号</option></select>
+<button id="reset">重置</button></div>
+<nav class="filters" aria-label="按媒介筛选" id="filters"></nav>
+<p class="eyebrow" id="scope"></p><p class="count" id="found" role="status"></p>
+<div id="list"></div><details class="notes" id="method"><summary>检索范围及仍待核对的内容</summary></details>
+<footer class="bar"><a href="#top">返回顶部 ↑</a><span>可离线浏览笔记，外部原件与视频需联网。</span></footer></main>
+<script type="application/json" id="json">__NUWA_EVIDENCE__</script><script>
+'use strict';
+const g=id=>document.getElementById(id);
+const d=JSON.parse(g('json').textContent),s=d.stats;
+const node=(tag,cls,txt)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt!=null)el.textContent=txt;return el};
+g('title').textContent=d.person+' · 来源档案';document.title=g('title').textContent;
+g('asof').textContent='核对日期　'+d.checked;
+for(const [name,n] of [['已核来源',s.reviewed],['本人一手',s.levels.first],['视频入口',s.videos],['字幕段落',s.cues]]){
+ const st=node('div','stat');st.append(node('b',null,n.toLocaleString('zh-CN')),node('span',null,name));g('stats').append(st)}
+const reviewed=r=>r.access!=='link';
+g('scope').textContent='按场次或文献去重。视频入口可能与演讲、访谈重合。已核来源中有 '+s.access.note+' 项仅存笔记，'+s.access.original+' 项另存原件。另有 '+s.access.link+' 条仅供查找的线索。'+s.situated+' 项有时间标记，共 '+s.positions+' 个定位点。时间码以所列版本为准。';
+for(const [k,n] of Object.entries(d.levels)){const op=node('option',null,n);op.value=k;g('level').append(op)}
+for(const [name,arr] of [['检索范围',d.searches],['资料缺口',d.gaps],['自动检查',s.warnings]]){
+ if(!arr.length)continue;g('method').append(node('h3',null,name));for(const a of arr)g('method').append(node('p',null,a))}
+const predicates={all:()=>true,video:r=>reviewed(r)&&!!r.video,located:r=>!!r.chapters?.length,timed:r=>!!r.timed,starts:r=>!!r.starts,audio:r=>reviewed(r)&&!!r.audio,link:r=>r.access==='link'};
+const names={all:'全部',...d.forms,video:'视频入口',audio:'音频入口',located:'有时间码',timed:'有字幕时间轴',starts:'有逐句起点',link:'仅线索'};
+let active='all';
+for(const [k,n] of Object.entries(names)){
+ if(!predicates[k])predicates[k]=r=>reviewed(r)&&r.form===k;
+ const count=d.items.filter(predicates[k]).length;
+ if(!count&&k!=='all')continue;
+ const b=node('button',null,n+' '+count);b.dataset.kind=k;
+ b.onclick=()=>{active=k;render()};g('filters').append(b)}
+function source(r){
+ const a=node('article');a.id=r.id;
+ const meta=node('div','meta');
+ meta.append(node('span','idx',r.id),node('span',null,r.date),node('span','tag',d.forms[r.form]),node('span','tag',d.levels[r.level]),node('span','tag gold',d.access[r.access]),node('span',null,r.by));
+ a.append(meta,node('h2',null,r.title),node('p','body',r.summary));
+ const links=node('div','links');
+ const add=(t,url)=>{if(!url||!/^https?:\/\//i.test(url))return;const l=node('a',null,t+' ↗');l.href=url;l.target='_blank';l.rel='noopener noreferrer';links.append(l)};
+ add(r.video===r.url?'视频与来源页':r.audio===r.url?'音频与来源页':'核对来源',r.url);
+ if(r.video!==r.url)add('视频入口',r.video);if(r.audio!==r.url)add('音频入口',r.audio);
+ add('字幕来源',r.captions);for(const [label,url] of r.also||[])add(label,url);
+ a.append(links);
+ const more=node('details');let desc='定位、应用与局限';
+ if(r.chapters?.length)desc+='　·　'+r.chapters.length+' 处时间码';
+ if(r.starts)desc+='　·　'+r.starts+' 个逐句起点';
+ if(d.times[r.id])desc+='　·　'+d.times[r.id].count+' 段字幕';
+ more.append(node('summary',null,desc));
+ for(const [k,v] of [['定位',r.where],['应用',r.use],['局限',r.limit]]){
+ const p=node('p');p.append(node('strong',null,k),document.createTextNode(v));more.append(p)}
+ for(const [tc,txt] of r.chapters||[]){const item=node('div','chapter');item.append(node('time',null,tc),node('span',null,txt));more.append(item)}
+ a.append(more);return a;
+}
+function render(){
+ const q=g('search').value.trim().toLowerCase(),lev=g('level').value;
+ const list=d.items.filter(r=>predicates[active](r)&&(!lev||lev===r.level)&&(!q||JSON.stringify(r).toLowerCase().includes(q)));
+ const order=g('sort').value;list.sort((a,b)=>(order==='id'?0:(order==='new'?-1:1)*a.date.localeCompare(b.date))||a.id.localeCompare(b.id));
+ g('found').textContent='显示 '+list.length+' / '+d.items.length+' 条记录';
+ g('list').replaceChildren(...list.map(source));if(!list.length)g('list').append(node('p','empty','没有匹配的记录。请重置筛选。'));
+ for(const b of g('filters').children)b.setAttribute('aria-pressed',String(b.dataset.kind===active));
+}
+g('search').oninput=render;g('level').onchange=render;g('sort').onchange=render;
+g('reset').onclick=()=>{g('search').value='';g('level').value='';g('sort').value='old';active='all';render()};
+render();
+function focusHash(){const id=location.hash.slice(1);if(d.items.some(r=>r.id===id)&&!g(id))g('reset').click();const hit=g(id);if(hit?.tagName==='ARTICLE'){hit.querySelector('details').open=true;hit.scrollIntoView()}}
+focusHash();window.addEventListener('hashchange',focusHash);
+window.addEventListener('beforeprint',()=>document.querySelectorAll('details').forEach(el=>{el.dataset.wasOpen=el.open;el.open=true}));
+window.addEventListener('afterprint',()=>document.querySelectorAll('details').forEach(el=>{el.open=el.dataset.wasOpen==='true'}));
+</script></body></html>
